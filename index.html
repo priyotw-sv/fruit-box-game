@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fruit Box - Multiplayer Party</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --apple-red: #e74c3c;
+            --apple-shadow: #c0392b;
+            --bg-green: #2ecc71;
+            --ui-bg: #ffffff;
+            --timer-color: #f1c40f;
+            --blue-ui: #3498db;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #27ae60;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            user-select: none;
+            overflow: hidden; /* Prevent scrolling on mobile */
+        }
+
+        /* --- LOBBY UI --- */
+        #lobby-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(39, 174, 96, 1); z-index: 100;
+            display: flex; align-items: center; justify-content: center;
+            transition: opacity 0.3s;
+        }
+
+        .lobby-card {
+            background: white; padding: 30px; border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3); width: 350px; text-align: center;
+        }
+
+        .lobby-input {
+            width: 80%; padding: 12px; font-size: 16px; border: 2px solid #ddd;
+            border-radius: 8px; margin-bottom: 15px; text-align: center;
+            outline: none;
+        }
+        .lobby-input:focus { border-color: var(--blue-ui); }
+
+        .btn-large {
+            width: 100%; padding: 12px; font-size: 18px; border: none;
+            border-radius: 8px; cursor: pointer; font-weight: bold;
+            margin-bottom: 10px; color: white; transition: transform 0.1s;
+        }
+        .btn-large:active { transform: translateY(2px); }
+        .btn-host { background-color: var(--apple-red); box-shadow: 0 4px 0 var(--apple-shadow); }
+        .btn-join { background-color: var(--blue-ui); box-shadow: 0 4px 0 #2980b9; }
+
+        .player-list-box {
+            background: #f9f9f9; border: 1px solid #eee; border-radius: 8px;
+            padding: 10px; max-height: 150px; overflow-y: auto;
+            margin-bottom: 15px; text-align: left;
+        }
+        .player-list-box li { list-style: none; padding: 8px; border-bottom: 1px solid #eee; font-weight: 500;}
+
+        /* --- GAME UI --- */
+        .controls {
+            background: rgba(255,255,255,0.95); padding: 10px 25px;
+            border-radius: 12px; margin-bottom: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.2); text-align: center;
+            display: flex; gap: 20px; align-items: center; justify-content: center;
+            width: 90%; max-width: 600px;
+        }
+
+        .info-group label { font-size: 10px; font-weight: bold; color: #888; text-transform: uppercase; }
+        .info-val { font-size: 16px; font-weight: bold; font-family: monospace; color: #333; }
+
+        .game-wrapper {
+            display: flex; gap: 15px; align-items: stretch;
+            background-color: var(--bg-green); padding: 15px;
+            border-radius: 20px; box-shadow: inset 0 0 30px rgba(0,0,0,0.1), 0 10px 25px rgba(0,0,0,0.2);
+        }
+
+        #grid-container {
+            display: grid; grid-template-columns: repeat(17, 40px); grid-template-rows: repeat(10, 40px);
+            gap: 2px; background-color: rgba(255,255,255,0.2);
+            border: 4px solid rgba(255,255,255,0.4); position: relative; cursor: crosshair;
+        }
+
+        .cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+        .apple {
+            width: 32px; height: 32px; background-color: var(--apple-red); border-radius: 50%;
+            color: white; font-weight: bold; font-size: 18px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: 2px 2px 0px var(--apple-shadow);
+        }
+        .apple::before {
+            content: ''; position: absolute; margin-top: -26px; width: 4px; height: 6px;
+            background-color: #6d4c41; border-radius: 2px;
+        }
+        .cell.empty .apple { opacity: 0; transform: scale(0); transition: 0.3s; }
+
+        /* Timer */
+        .timer-container {
+            width: 30px; background-color: rgba(0,0,0,0.2); border-radius: 15px;
+            position: relative; overflow: hidden; border: 2px solid rgba(255,255,255,0.3);
+            display: flex; flex-direction: column-reverse;
+        }
+        .timer-fill { width: 100%; height: 100%; background: linear-gradient(to top, #f1c40f, #f39c12); transition: height 0.2s linear; }
+        .timer-label { position: absolute; top: -25px; right: 0; width: 100%; text-align: center; color: white; font-weight: bold; font-size: 14px; }
+
+        /* Leaderboard */
+        .lb-panel {
+            width: 140px; background: rgba(255,255,255,0.9); border-radius: 10px;
+            padding: 10px; display: flex; flex-direction: column; gap: 5px;
+        }
+        .lb-header { font-size: 12px; font-weight: bold; text-align: center; margin-bottom: 5px; color: #555; text-transform: uppercase;}
+        .lb-list { list-style: none; padding: 0; margin: 0; font-size: 14px; }
+        .lb-item { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eee; }
+        .lb-item.me { color: var(--blue-ui); font-weight: bold; }
+        .lb-item.top { color: #f39c12; }
+
+        #selection-box {
+            position: absolute; border: 3px solid #3498db;
+            background-color: rgba(52, 152, 219, 0.3); pointer-events: none;
+            display: none; z-index: 10; border-radius: 4px;
+        }
+
+        /* Game Over Overlay */
+        #game-over-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); color: white;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            font-size: 40px; font-weight: bold; display: none; z-index: 20;
+            backdrop-filter: blur(4px); text-align: center;
+        }
+        .hidden { display: none !important; }
+
+    </style>
+</head>
+<body>
+
+    <div id="lobby-overlay">
+        
+        <div id="step-start" class="lobby-card">
+            <h2>🍏 Fruit Box Party</h2>
+            <button class="btn-large btn-host" onclick="showHostScreen()">Create New Room</button>
+            <button class="btn-large btn-join" onclick="showJoinScreen()">Join a Room</button>
+        </div>
+
+        <div id="step-host-setup" class="lobby-card hidden">
+            <h2>Host Settings</h2>
+            <input type="text" id="host-name" class="lobby-input" placeholder="Your Name">
+            <button class="btn-large btn-host" onclick="setupHost()">Create Room</button>
+            <button style="background:none; border:none; color:#ddd; cursor:pointer;" onclick="location.reload()">Back</button>
+        </div>
+
+        <div id="step-join-setup" class="lobby-card hidden">
+            <h2>Join Room</h2>
+            <input type="text" id="join-name" class="lobby-input" placeholder="Your Name">
+            <input type="text" id="join-id" class="lobby-input" placeholder="Room Code">
+            <button class="btn-large btn-join" onclick="joinGame()">Connect</button>
+            <button style="background:none; border:none; color:#ddd; cursor:pointer;" onclick="location.reload()">Back</button>
+        </div>
+
+        <div id="step-waiting" class="lobby-card hidden">
+            <h3 style="margin:0; color:#555;">Room Code</h3>
+            <div id="room-code-display" style="font-family:monospace; font-size:24px; background:#eee; padding:10px; margin: 10px 0; border-radius: 8px; cursor:pointer; color:#333;" onclick="copyId()">...</div>
+            
+            <div style="text-align:left; font-size:12px; font-weight:bold; margin-bottom:5px; color:#888;">PLAYERS IN LOBBY:</div>
+            <ul id="lobby-list" class="player-list-box"></ul>
+
+            <button id="start-btn" class="btn-large btn-host hidden" onclick="hostStartGame()">START GAME</button>
+            <p id="waiting-msg" style="color:#666; font-style:italic;">Waiting for host to start...</p>
+        </div>
+    </div>
+
+    <div class="controls">
+        <div class="info-group">
+            <label>ROOM</label>
+            <span id="game-room-id" class="info-val">---</span>
+        </div>
+        <div style="flex-grow:1;"></div>
+        <div class="score-display">
+            <span style="font-size:12px; display:block; color:#888;">MY SCORE</span>
+            <span id="my-score">0</span>
+        </div>
+    </div>
+
+    <div class="game-wrapper">
+        <div id="grid-container">
+            <div id="selection-box"></div>
+            
+            <div id="game-over-overlay">
+                <div style="font-size: 20px; color: #f1c40f;">TIME'S UP!</div>
+                <div id="winner-text" style="font-size: 32px; margin: 10px 0;"></div>
+                
+                <div style="margin-top: 20px; display: flex; flex-direction: column; gap: 10px; align-items: center;">
+                    <button id="btn-return-lobby" class="btn-large btn-host hidden" onclick="returnToLobby()" style="width: 220px; font-size: 16px;">
+                        ⬅ RETURN TO LOBBY
+                    </button>
+                    <div id="msg-waiting-end" class="hidden" style="font-size: 16px; color: #ccc;">Waiting for host...</div>
+                </div>
+            </div>
+        </div>
+
+        <div style="position:relative; height: 100%;">
+            <div class="timer-label" id="timer-text">2:00</div>
+            <div class="timer-container" style="height: 418px;"> 
+                <div id="timer-fill" class="timer-fill"></div>
+            </div>
+        </div>
+
+        <div class="lb-panel">
+            <div class="lb-header">Leaderboard</div>
+            <ul id="lb-list" class="lb-list"></ul>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIG ---
+        const ROWS = 10;
+        const COLS = 17;
+        const GAME_DURATION = 120; // 120 Seconds
+
+        // --- STATE ---
+        let peer = null;
+        let myConn = null; 
+        let hostConns = []; 
+        let isHost = false;
+        let myName = "Player";
+        let myId = "";
+        
+        let players = {}; // { "peer_id": { name: "Bob", score: 0 } }
+        let gridData = [];
+        let isDragging = false, isGameActive = false;
+        let startCell = null;
+        let myScore = 0;
+        let timerInterval = null, timeRemaining = GAME_DURATION;
+
+        // --- 1. LOBBY NAVIGATION ---
+
+        function showHostScreen() {
+            document.getElementById('step-start').classList.add('hidden');
+            document.getElementById('step-host-setup').classList.remove('hidden');
+        }
+
+        function showJoinScreen() {
+            document.getElementById('step-start').classList.add('hidden');
+            document.getElementById('step-join-setup').classList.remove('hidden');
+        }
+
+        function setupHost() {
+            const nameInput = document.getElementById('host-name').value.trim();
+            myName = nameInput || "Host";
+            initPeer(true);
+        }
+
+        function joinGame() {
+            const nameInput = document.getElementById('join-name').value.trim();
+            const codeInput = document.getElementById('join-id').value.trim();
+
+            if(!nameInput) return alert("Please enter your name");
+            if(!codeInput) return alert("Please enter room code");
+            
+            myName = nameInput;
+            initPeer(false, codeInput);
+        }
+
+        // --- 2. PEER CONNECTION ---
+
+        function initPeer(hostMode, hostId = null) {
+            peer = new Peer(null);
+            
+            peer.on('open', (id) => {
+                myId = id;
+                isHost = hostMode;
+                setupWaitingRoom();
+
+                if(isHost) {
+                    players[myId] = { name: myName, score: 0 };
+                    updateLobbyList();
+                } else {
+                    connectToHost(hostId);
+                }
+            });
+
+            // HOST: Handle incoming connections
+            peer.on('connection', (conn) => {
+                conn.on('open', () => {
+                    // Ask new player for name
+                    conn.send({ type: 'REQ_INFO' });
+                });
+                conn.on('data', (data) => handleHostData(conn, data));
+                conn.on('close', () => {
+                    // Handle disconnect
+                    if(players[conn.peer]) {
+                        delete players[conn.peer];
+                        hostConns = hostConns.filter(c => c.peer !== conn.peer);
+                        broadcastLobby(); // Update list for everyone remaining
+                    }
+                });
+            });
+        }
+
+        function connectToHost(hostId) {
+            myConn = peer.connect(hostId);
+            myConn.on('open', () => {
+                document.getElementById('room-code-display').innerText = hostId;
+                document.getElementById('game-room-id').innerText = hostId;
+            });
+            myConn.on('data', (data) => handleJoinerData(data));
+            myConn.on('close', () => {
+                alert("Host disconnected. Game ended.");
+                location.reload();
+            });
+        }
+
+        function setupWaitingRoom() {
+            // Hide setups
+            document.getElementById('step-host-setup').classList.add('hidden');
+            document.getElementById('step-join-setup').classList.add('hidden');
+            // Show Lobby
+            document.getElementById('lobby-overlay').classList.remove('hidden');
+            document.getElementById('step-waiting').classList.remove('hidden');
+
+            if(isHost) {
+                document.getElementById('room-code-display').innerText = myId;
+                document.getElementById('game-room-id').innerText = myId;
+                document.getElementById('start-btn').classList.remove('hidden');
+                document.getElementById('waiting-msg').classList.add('hidden');
+            } else {
+                document.getElementById('room-code-display').innerText = "Connecting...";
+            }
+        }
+
+        // --- 3. DATA HANDLERS ---
+
+        function handleHostData(conn, data) {
+            if(data.type === 'JOIN_INFO') {
+                players[conn.peer] = { name: data.name, score: 0 };
+                hostConns.push(conn);
+                broadcastLobby();
+            }
+            if(data.type === 'SCORE_UP') {
+                if(players[conn.peer]) {
+                    players[conn.peer].score = data.score;
+                    broadcastLeaderboard();
+                }
+            }
+        }
+
+        function handleJoinerData(data) {
+            if(data.type === 'REQ_INFO') myConn.send({ type: 'JOIN_INFO', name: myName });
+            if(data.type === 'LOBBY_UPD') renderLobbyList(data.names);
+            if(data.type === 'START') startGame(data.seed);
+            if(data.type === 'LEADERBOARD') renderLeaderboard(data.list);
+            if(data.type === 'GAME_OVER') showEndScreen(data.winner);
+            if(data.type === 'BACK_TO_LOBBY') returnToLobbyScreen();
+        }
+
+        // --- 4. HOST LOGIC ---
+
+        function broadcastLobby() {
+            const names = Object.values(players).map(p => p.name);
+            renderLobbyList(names);
+            hostConns.forEach(c => c.send({ type: 'LOBBY_UPD', names: names }));
+        }
+
+        function updateLobbyList() {
+            const names = Object.values(players).map(p => p.name);
+            renderLobbyList(names);
+        }
+
+        function hostStartGame() {
+            // Reset scores
+            for(let id in players) players[id].score = 0;
+            broadcastLeaderboard();
+
+            const seed = Math.random().toString(36).substring(7);
+            startGame(seed);
+            hostConns.forEach(c => c.send({ type: 'START', seed: seed }));
+
+            // Host manages official timer
+            let t = GAME_DURATION;
+            const hostTimer = setInterval(() => {
+                if(!isGameActive) { clearInterval(hostTimer); return; }
+                t--;
+                if(t <= 0) {
+                    clearInterval(hostTimer);
+                    handleHostGameOver();
+                }
+            }, 1000);
+        }
+
+        function handleHostGameOver() {
+            const sorted = Object.values(players).sort((a,b) => b.score - a.score);
+            const winner = sorted[0].name + " (" + sorted[0].score + ")";
+            showEndScreen(winner);
+            hostConns.forEach(c => c.send({ type: 'GAME_OVER', winner: winner }));
+        }
+
+        function returnToLobby() {
+            // Logic for Host to pull everyone back
+            returnToLobbyScreen(); // For self
+            hostConns.forEach(c => c.send({ type: 'BACK_TO_LOBBY' }));
+        }
+
+        // --- 5. CLIENT GAME LOGIC ---
+
+        function startGame(seed) {
+            document.getElementById('lobby-overlay').classList.add('hidden');
+            document.getElementById('game-over-overlay').style.display = 'none';
+            document.getElementById('selection-box').style.display = 'none';
+            
+            isGameActive = true;
+            myScore = 0;
+            document.getElementById('my-score').innerText = 0;
+
+            const rng = new SeededRNG(seed);
+            const gridEl = document.getElementById('grid-container');
+            const box = document.getElementById('selection-box');
+            const overlay = document.getElementById('game-over-overlay');
+            
+            gridEl.innerHTML = '';
+            gridEl.appendChild(box);
+            gridEl.appendChild(overlay);
+            gridData = [];
+
+            for (let r = 0; r < ROWS; r++) {
+                let rowData = [];
+                for (let c = 0; c < COLS; c++) {
+                    let val = rng.nextInt(1, 9);
+                    let cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.r = r; cell.dataset.c = c;
+                    let apple = document.createElement('div');
+                    apple.className = 'apple';
+                    apple.innerText = val;
+                    cell.appendChild(apple);
+                    gridEl.appendChild(cell);
+                    rowData.push({ val: val, active: true, el: cell });
+                }
+                gridData.push(rowData);
+            }
+
+            startClientTimer();
+        }
+
+        function startClientTimer() {
+            clearInterval(timerInterval);
+            timeRemaining = GAME_DURATION;
+            const fill = document.getElementById('timer-fill');
+            const text = document.getElementById('timer-text');
+            
+            // Force reset visuals
+            fill.style.height = "100%";
+            
+            timerInterval = setInterval(() => {
+                if(!isGameActive) { clearInterval(timerInterval); return; }
+                
+                timeRemaining--;
+                
+                const pct = (timeRemaining / GAME_DURATION) * 100;
+                fill.style.height = pct + "%";
+                
+                const m = Math.floor(timeRemaining / 60);
+                const s = timeRemaining % 60;
+                text.innerText = `${m}:${s<10?'0'+s:s}`;
+                
+                if(timeRemaining <= 0) {
+                    clearInterval(timerInterval);
+                }
+            }, 1000);
+        }
+
+        function showEndScreen(winnerName) {
+            isGameActive = false;
+            clearInterval(timerInterval);
+            document.getElementById('winner-text').innerText = "Winner: " + winnerName;
+            document.getElementById('game-over-overlay').style.display = 'flex';
+            
+            if(isHost) {
+                document.getElementById('btn-return-lobby').classList.remove('hidden');
+                document.getElementById('msg-waiting-end').classList.add('hidden');
+            } else {
+                document.getElementById('btn-return-lobby').classList.add('hidden');
+                document.getElementById('msg-waiting-end').classList.remove('hidden');
+            }
+        }
+
+        function returnToLobbyScreen() {
+            document.getElementById('game-over-overlay').style.display = 'none';
+            document.getElementById('lobby-overlay').classList.remove('hidden');
+            document.getElementById('step-waiting').classList.remove('hidden');
+            
+            // Re-render list just in case
+            if(isHost) updateLobbyList(); 
+        }
+
+        function broadcastLeaderboard() {
+            const list = Object.keys(players).map(id => ({
+                id: id, name: players[id].name, score: players[id].score
+            })).sort((a,b) => b.score - a.score);
+            renderLeaderboard(list);
+            hostConns.forEach(c => c.send({ type: 'LEADERBOARD', list: list }));
+        }
+
+        // --- 6. UTILS ---
+
+        function renderLobbyList(names) {
+            document.getElementById('lobby-list').innerHTML = names.map(n => `<li>👤 ${n}</li>`).join('');
+        }
+        function renderLeaderboard(list) {
+            document.getElementById('lb-list').innerHTML = list.map((p, i) => `
+                <li class="lb-item ${p.id === myId ? 'me' : ''} ${i===0 ? 'top' : ''}">
+                    <span>${i+1}. ${p.name}</span><span>${p.score}</span>
+                </li>
+            `).join('');
+        }
+        function copyId() {
+            navigator.clipboard.writeText(document.getElementById('room-code-display').innerText);
+            alert("Room Code Copied!");
+        }
+
+        // Grid Input
+        const gridEl = document.getElementById('grid-container');
+        const box = document.getElementById('selection-box');
+
+        function getCoords(e) {
+            const rect = gridEl.getBoundingClientRect();
+            const cx = e.touches ? e.touches[0].clientX : e.clientX;
+            const cy = e.touches ? e.touches[0].clientY : e.clientY;
+            const x = cx - rect.left;
+            const y = cy - rect.top;
+            const c = Math.floor(x / 42); 
+            const r = Math.floor(y / 42);
+            if(c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
+            return { r, c };
+        }
+
+        gridEl.addEventListener('mousedown', (e) => {
+            if(!isGameActive) return;
+            const c = getCoords(e);
+            if(c && gridData[c.r][c.c].active) {
+                isDragging = true; startCell = c; updateBox(c, c);
+            }
+        });
+        window.addEventListener('mousemove', (e) => {
+            if(isDragging && isGameActive) {
+                const c = getCoords(e);
+                if(c) updateBox(startCell, c);
+            }
+        });
+        window.addEventListener('mouseup', (e) => {
+            if(isDragging) {
+                isDragging = false; box.style.display = 'none';
+                const c = getCoords(e);
+                if(c) checkSum(startCell, c);
+            }
+        });
+
+        function updateBox(start, end) {
+            const r1 = Math.min(start.r, end.r), c1 = Math.min(start.c, end.c);
+            const r2 = Math.max(start.r, end.r), c2 = Math.max(start.c, end.c);
+            box.style.top = (r1 * 42) + 'px'; box.style.left = (c1 * 42) + 'px';
+            box.style.width = ((c2 - c1 + 1) * 42 - 2) + 'px'; box.style.height = ((r2 - r1 + 1) * 42 - 2) + 'px';
+            box.style.display = 'block';
+        }
+
+        function checkSum(start, end) {
+            let sum = 0, cells = [];
+            const r1 = Math.min(start.r, end.r), c1 = Math.min(start.c, end.c);
+            const r2 = Math.max(start.r, end.r), c2 = Math.max(start.c, end.c);
+            for(let r=r1; r<=r2; r++) {
+                for(let c=c1; c<=c2; c++) {
+                    let d = gridData[r][c];
+                    if(d.active) { sum += d.val; cells.push(d); }
+                }
+            }
+            if(sum === 10) {
+                cells.forEach(d => { d.active = false; d.el.classList.add('empty'); });
+                myScore += cells.length;
+                document.getElementById('my-score').innerText = myScore;
+                if(isHost) { players[myId].score = myScore; broadcastLeaderboard(); }
+                else myConn.send({ type: 'SCORE_UP', score: myScore });
+            }
+        }
+
+        class SeededRNG {
+            constructor(s) {
+                let h = 2166136261 >>> 0;
+                for(let i=0; i<s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+                this.seed = h;
+            }
+            nextInt(min, max) {
+                let t = this.seed += 0x6D2B79F5;
+                t = Math.imul(t ^ (t >>> 15), t | 1);
+                t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+                return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * (max - min + 1)) + min;
+            }
+        }
+    </script>
+</body>
+</html>
