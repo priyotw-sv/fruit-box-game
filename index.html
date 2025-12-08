@@ -274,10 +274,10 @@
     </div>
 
     <script>
-        // --- CONFIG ---
+// --- CONFIG ---
         const ROWS = 10;
         const COLS = 17;
-        const GAME_DURATION = 120; // 120 Seconds
+        const GAME_DURATION = 120; 
 
         // --- STATE ---
         let peer = null;
@@ -287,48 +287,64 @@
         let myName = "Player";
         let myId = "";
         
-        let players = {}; // { "peer_id": { name: "Bob", score: 0 } }
+        let players = {}; 
         let gridData = [];
         let isDragging = false, isGameActive = false;
         let startCell = null;
         let myScore = 0;
         let timerInterval = null, timeRemaining = GAME_DURATION;
 
-        // --- 1. LOBBY NAVIGATION ---
-
-        function showHostScreen() {
-            document.getElementById('step-start').classList.add('hidden');
-            document.getElementById('step-host-setup').classList.remove('hidden');
+        // --- ADS LOGIC (Added from previous request) ---
+        const adList = [
+            "Ayam Madura Cak Helmy", "Ayam Ibor", "Nasi Bu Haji depan apart",
+            "Padang parkiran", "Padang satu lagi", "Ayam lengkuas", "Beli sendiri sendiri"
+        ];
+        function startAdRotation() {
+            const container = document.getElementById('ad-container');
+            if(!container) return; // Safety check
+            function updateAds() {
+                const currentAds = container.querySelectorAll('.ad-item');
+                currentAds.forEach(el => el.classList.add('changing'));
+                setTimeout(() => {
+                    let idx1 = Math.floor(Math.random() * adList.length);
+                    let idx2 = Math.floor(Math.random() * adList.length);
+                    while(idx1 === idx2) idx2 = Math.floor(Math.random() * adList.length);
+                    container.innerHTML = `<div class="ad-item changing">${adList[idx1]}</div><div class="ad-item changing">${adList[idx2]}</div>`;
+                    setTimeout(() => { container.querySelectorAll('.ad-item').forEach(el => el.classList.remove('changing')); }, 50);
+                }, 500);
+            }
+            updateAds();
+            setInterval(updateAds, 5000);
         }
+        window.addEventListener('load', startAdRotation); // Start ads on load
 
-        function showJoinScreen() {
-            document.getElementById('step-start').classList.add('hidden');
-            document.getElementById('step-join-setup').classList.remove('hidden');
-        }
+        // --- LOBBY UI ---
+        function showHostScreen() { document.getElementById('step-start').classList.add('hidden'); document.getElementById('step-host-setup').classList.remove('hidden'); }
+        function showJoinScreen() { document.getElementById('step-start').classList.add('hidden'); document.getElementById('step-join-setup').classList.remove('hidden'); }
 
         function setupHost() {
-            const nameInput = document.getElementById('host-name').value.trim();
-            myName = nameInput || "Host";
+            const val = document.getElementById('host-name').value.trim();
+            if(!val) return alert("Please enter a name");
+            myName = val;
             initPeer(true);
         }
 
         function joinGame() {
-            const nameInput = document.getElementById('join-name').value.trim();
-            const codeInput = document.getElementById('join-id').value.trim();
-
-            if(!nameInput) return alert("Please enter your name");
-            if(!codeInput) return alert("Please enter room code");
-            
-            myName = nameInput;
-            initPeer(false, codeInput);
+            const n = document.getElementById('join-name').value.trim();
+            const c = document.getElementById('join-id').value.trim(); // TRIM removes hidden spaces!
+            if(!n || !c) return alert("Please fill in Name and Room Code");
+            myName = n;
+            initPeer(false, c);
         }
 
-        // --- 2. PEER CONNECTION ---
-
+        // --- PEERJS CONNECTION FIX ---
         function initPeer(hostMode, hostId = null) {
-            peer = new Peer(null);
-            
+            // Create Peer. We let the server assign the ID to avoid conflicts.
+            peer = new Peer(null, { debug: 2 });
+
+            // 1. Successful Creation
             peer.on('open', (id) => {
+                console.log("My Peer ID is: " + id);
                 myId = id;
                 isHost = hostMode;
                 setupWaitingRoom();
@@ -341,42 +357,67 @@
                 }
             });
 
-            // HOST: Handle incoming connections
+            // 2. ERROR HANDLING (Crucial Fix)
+            peer.on('error', (err) => {
+                console.error(err);
+                if(err.type === 'peer-unavailable') {
+                    alert("❌ Room Code not found! The host might have closed the tab or the code is wrong.");
+                    location.reload();
+                } else if (err.type === 'browser-incompatible') {
+                    alert("❌ Your browser doesn't support multiplayer.");
+                } else {
+                    alert("❌ Connection Error: " + err.type);
+                }
+            });
+
+            // 3. HOST: Incoming Connections
             peer.on('connection', (conn) => {
                 conn.on('open', () => {
-                    // Ask new player for name
+                    console.log("New connection from: " + conn.peer);
                     conn.send({ type: 'REQ_INFO' });
                 });
                 conn.on('data', (data) => handleHostData(conn, data));
                 conn.on('close', () => {
-                    // Handle disconnect
                     if(players[conn.peer]) {
                         delete players[conn.peer];
                         hostConns = hostConns.filter(c => c.peer !== conn.peer);
-                        broadcastLobby(); // Update list for everyone remaining
+                        broadcastLobby();
                     }
                 });
             });
         }
 
         function connectToHost(hostId) {
-            myConn = peer.connect(hostId);
+            console.log("Connecting to Host ID: " + hostId);
+            myConn = peer.connect(hostId, { reliable: true });
+
+            // Wait for connection to open
             myConn.on('open', () => {
+                console.log("Connected to Host!");
                 document.getElementById('room-code-display').innerText = hostId;
                 document.getElementById('game-room-id').innerText = hostId;
             });
+
+            // Listen for Host Data
             myConn.on('data', (data) => handleJoinerData(data));
+            
+            // Listen for Drops
             myConn.on('close', () => {
-                alert("Host disconnected. Game ended.");
+                alert("❌ Disconnected from Host");
                 location.reload();
+            });
+            
+            // Catch connection errors immediately
+            myConn.on('error', (err) => {
+                alert("❌ Connection failed. Check Room Code.");
+                console.error(err);
             });
         }
 
+        // --- UI & DATA HANDLERS ---
         function setupWaitingRoom() {
-            // Hide setups
             document.getElementById('step-host-setup').classList.add('hidden');
             document.getElementById('step-join-setup').classList.add('hidden');
-            // Show Lobby
             document.getElementById('lobby-overlay').classList.remove('hidden');
             document.getElementById('step-waiting').classList.remove('hidden');
 
@@ -390,8 +431,6 @@
             }
         }
 
-        // --- 3. DATA HANDLERS ---
-
         function handleHostData(conn, data) {
             if(data.type === 'JOIN_INFO') {
                 players[conn.peer] = { name: data.name, score: 0 };
@@ -404,6 +443,10 @@
                     broadcastLeaderboard();
                 }
             }
+            if(data.type === 'BACK_TO_LOBBY') {
+                 // If host receives this (unlikely in this logic, but safe to have)
+                 returnToLobbyScreen();
+            }
         }
 
         function handleJoinerData(data) {
@@ -415,37 +458,21 @@
             if(data.type === 'BACK_TO_LOBBY') returnToLobbyScreen();
         }
 
-        // --- 4. HOST LOGIC ---
-
-        function broadcastLobby() {
-            const names = Object.values(players).map(p => p.name);
-            renderLobbyList(names);
-            hostConns.forEach(c => c.send({ type: 'LOBBY_UPD', names: names }));
-        }
-
-        function updateLobbyList() {
-            const names = Object.values(players).map(p => p.name);
-            renderLobbyList(names);
-        }
-
+        // --- HOST ACTIONS ---
+        function broadcastLobby() { const n = Object.values(players).map(p => p.name); renderLobbyList(n); hostConns.forEach(c => c.send({ type: 'LOBBY_UPD', names: n })); }
+        function updateLobbyList() { const n = Object.values(players).map(p => p.name); renderLobbyList(n); }
+        
         function hostStartGame() {
-            // Reset scores
             for(let id in players) players[id].score = 0;
             broadcastLeaderboard();
-
             const seed = Math.random().toString(36).substring(7);
             startGame(seed);
             hostConns.forEach(c => c.send({ type: 'START', seed: seed }));
-
-            // Host manages official timer
+            
             let t = GAME_DURATION;
             const hostTimer = setInterval(() => {
                 if(!isGameActive) { clearInterval(hostTimer); return; }
-                t--;
-                if(t <= 0) {
-                    clearInterval(hostTimer);
-                    handleHostGameOver();
-                }
+                t--; if(t <= 0) { clearInterval(hostTimer); handleHostGameOver(); }
             }, 1000);
         }
 
@@ -456,257 +483,103 @@
             hostConns.forEach(c => c.send({ type: 'GAME_OVER', winner: winner }));
         }
 
-        function returnToLobby() {
-            // Logic for Host to pull everyone back
-            returnToLobbyScreen(); // For self
-            hostConns.forEach(c => c.send({ type: 'BACK_TO_LOBBY' }));
-        }
-
-        // --- 5. CLIENT GAME LOGIC ---
-
-        function startGame(seed) {
-            document.getElementById('lobby-overlay').classList.add('hidden');
-            document.getElementById('game-over-overlay').style.display = 'none';
-            document.getElementById('selection-box').style.display = 'none';
-            
-            isGameActive = true;
-            myScore = 0;
-            document.getElementById('my-score').innerText = 0;
-
-            const rng = new SeededRNG(seed);
-            const gridEl = document.getElementById('grid-container');
-            const box = document.getElementById('selection-box');
-            const overlay = document.getElementById('game-over-overlay');
-            
-            gridEl.innerHTML = '';
-            gridEl.appendChild(box);
-            gridEl.appendChild(overlay);
-            gridData = [];
-
-            for (let r = 0; r < ROWS; r++) {
-                let rowData = [];
-                for (let c = 0; c < COLS; c++) {
-                    let val = rng.nextInt(1, 9);
-                    let cell = document.createElement('div');
-                    cell.className = 'cell';
-                    cell.dataset.r = r; cell.dataset.c = c;
-                    let apple = document.createElement('div');
-                    apple.className = 'apple';
-                    apple.innerText = val;
-                    cell.appendChild(apple);
-                    gridEl.appendChild(cell);
-                    rowData.push({ val: val, active: true, el: cell });
-                }
-                gridData.push(rowData);
-            }
-
-            startClientTimer();
-        }
-
-        function startClientTimer() {
-            clearInterval(timerInterval);
-            timeRemaining = GAME_DURATION;
-            const fill = document.getElementById('timer-fill');
-            const text = document.getElementById('timer-text');
-            
-            // Force reset visuals
-            fill.style.height = "100%";
-            
-            timerInterval = setInterval(() => {
-                if(!isGameActive) { clearInterval(timerInterval); return; }
-                
-                timeRemaining--;
-                
-                const pct = (timeRemaining / GAME_DURATION) * 100;
-                fill.style.height = pct + "%";
-                
-                const m = Math.floor(timeRemaining / 60);
-                const s = timeRemaining % 60;
-                text.innerText = `${m}:${s<10?'0'+s:s}`;
-                
-                if(timeRemaining <= 0) {
-                    clearInterval(timerInterval);
-                }
-            }, 1000);
-        }
-
-        function showEndScreen(winnerName) {
-            isGameActive = false;
-            clearInterval(timerInterval);
-            document.getElementById('winner-text').innerText = "Winner: " + winnerName;
-            document.getElementById('game-over-overlay').style.display = 'flex';
-            
-            if(isHost) {
-                document.getElementById('btn-return-lobby').classList.remove('hidden');
-                document.getElementById('msg-waiting-end').classList.add('hidden');
-            } else {
-                document.getElementById('btn-return-lobby').classList.add('hidden');
-                document.getElementById('msg-waiting-end').classList.remove('hidden');
-            }
-        }
+        function returnToLobby() { returnToLobbyScreen(); hostConns.forEach(c => c.send({ type: 'BACK_TO_LOBBY' })); }
 
         function returnToLobbyScreen() {
             document.getElementById('game-over-overlay').style.display = 'none';
             document.getElementById('lobby-overlay').classList.remove('hidden');
             document.getElementById('step-waiting').classList.remove('hidden');
-            
-            // Re-render list just in case
             if(isHost) updateLobbyList(); 
         }
 
+        // --- GAMEPLAY ---
+        function startGame(seed) {
+            document.getElementById('lobby-overlay').classList.add('hidden');
+            document.getElementById('game-over-overlay').style.display = 'none';
+            document.getElementById('selection-box').style.display = 'none';
+            isGameActive = true; myScore = 0; document.getElementById('my-score').innerText = 0;
+            
+            const rng = new SeededRNG(seed);
+            const gridEl = document.getElementById('grid-container');
+            const box = document.getElementById('selection-box');
+            const overlay = document.getElementById('game-over-overlay');
+            gridEl.innerHTML = ''; gridEl.appendChild(box); gridEl.appendChild(overlay); gridData = [];
+
+            for (let r = 0; r < ROWS; r++) {
+                let rowData = [];
+                for (let c = 0; c < COLS; c++) {
+                    let val = rng.nextInt(1, 9);
+                    let cell = document.createElement('div'); cell.className = 'cell'; cell.dataset.r = r; cell.dataset.c = c;
+                    let apple = document.createElement('div'); apple.className = 'apple'; apple.innerText = val;
+                    cell.appendChild(apple); gridEl.appendChild(cell); rowData.push({ val: val, active: true, el: cell });
+                }
+                gridData.push(rowData);
+            }
+            startClientTimer();
+        }
+
+        function startClientTimer() {
+            clearInterval(timerInterval); timeRemaining = GAME_DURATION;
+            const fill = document.getElementById('timer-fill'); const text = document.getElementById('timer-text');
+            fill.style.height = "100%";
+            timerInterval = setInterval(() => {
+                if(!isGameActive) { clearInterval(timerInterval); return; }
+                timeRemaining--;
+                fill.style.height = ((timeRemaining / GAME_DURATION) * 100) + "%";
+                const m = Math.floor(timeRemaining / 60); const s = timeRemaining % 60;
+                text.innerText = `${m}:${s<10?'0'+s:s}`;
+                if(timeRemaining <= 0) clearInterval(timerInterval);
+            }, 1000);
+        }
+
+        function showEndScreen(winnerName) {
+            isGameActive = false; clearInterval(timerInterval);
+            document.getElementById('winner-text').innerText = "Winner: " + winnerName;
+            document.getElementById('game-over-overlay').style.display = 'flex';
+            if(isHost) { document.getElementById('btn-return-lobby').classList.remove('hidden'); document.getElementById('msg-waiting-end').classList.add('hidden'); }
+            else { document.getElementById('btn-return-lobby').classList.add('hidden'); document.getElementById('msg-waiting-end').classList.remove('hidden'); }
+        }
+
         function broadcastLeaderboard() {
-            const list = Object.keys(players).map(id => ({
-                id: id, name: players[id].name, score: players[id].score
-            })).sort((a,b) => b.score - a.score);
-            renderLeaderboard(list);
-            hostConns.forEach(c => c.send({ type: 'LEADERBOARD', list: list }));
+            const list = Object.keys(players).map(id => ({ id: id, name: players[id].name, score: players[id].score })).sort((a,b) => b.score - a.score);
+            renderLeaderboard(list); hostConns.forEach(c => c.send({ type: 'LEADERBOARD', list: list }));
         }
 
-        // --- 6. UTILS ---
+        function renderLobbyList(names) { document.getElementById('lobby-list').innerHTML = names.map(n => `<li>👤 ${n}</li>`).join(''); }
+        function renderLeaderboard(list) { document.getElementById('lb-list').innerHTML = list.map((p, i) => `<li class="lb-item ${p.id === myId ? 'me' : ''} ${i===0 ? 'top' : ''}"><span>${i+1}. ${p.name}</span><span>${p.score}</span></li>`).join(''); }
+        function copyId() { navigator.clipboard.writeText(document.getElementById('room-code-display').innerText); alert("Room Code Copied!"); }
 
-        function renderLobbyList(names) {
-            document.getElementById('lobby-list').innerHTML = names.map(n => `<li>👤 ${n}</li>`).join('');
-        }
-        function renderLeaderboard(list) {
-            document.getElementById('lb-list').innerHTML = list.map((p, i) => `
-                <li class="lb-item ${p.id === myId ? 'me' : ''} ${i===0 ? 'top' : ''}">
-                    <span>${i+1}. ${p.name}</span><span>${p.score}</span>
-                </li>
-            `).join('');
-        }
-        function copyId() {
-            navigator.clipboard.writeText(document.getElementById('room-code-display').innerText);
-            alert("Room Code Copied!");
-        }
-
-        // Grid Input
+        // --- GRID INPUT ---
         const gridEl = document.getElementById('grid-container');
         const box = document.getElementById('selection-box');
-
         function getCoords(e) {
             const rect = gridEl.getBoundingClientRect();
-            const cx = e.touches ? e.touches[0].clientX : e.clientX;
-            const cy = e.touches ? e.touches[0].clientY : e.clientY;
-            const x = cx - rect.left;
-            const y = cy - rect.top;
-            const c = Math.floor(x / 42); 
-            const r = Math.floor(y / 42);
-            if(c < 0 || c >= COLS || r < 0 || r >= ROWS) return null;
-            return { r, c };
+            const cx = e.touches ? e.touches[0].clientX : e.clientX; const cy = e.touches ? e.touches[0].clientY : e.clientY;
+            const c = Math.floor((cx - rect.left) / 42); const r = Math.floor((cy - rect.top) / 42);
+            if(c < 0 || c >= COLS || r < 0 || r >= ROWS) return null; return { r, c };
         }
-
-        gridEl.addEventListener('mousedown', (e) => {
-            if(!isGameActive) return;
-            const c = getCoords(e);
-            if(c && gridData[c.r][c.c].active) {
-                isDragging = true; startCell = c; updateBox(c, c);
-            }
-        });
-        window.addEventListener('mousemove', (e) => {
-            if(isDragging && isGameActive) {
-                const c = getCoords(e);
-                if(c) updateBox(startCell, c);
-            }
-        });
-        window.addEventListener('mouseup', (e) => {
-            if(isDragging) {
-                isDragging = false; box.style.display = 'none';
-                const c = getCoords(e);
-                if(c) checkSum(startCell, c);
-            }
-        });
-
+        gridEl.addEventListener('mousedown', (e) => { if(!isGameActive) return; const c = getCoords(e); if(c && gridData[c.r][c.c].active) { isDragging = true; startCell = c; updateBox(c, c); }});
+        window.addEventListener('mousemove', (e) => { if(isDragging && isGameActive) { const c = getCoords(e); if(c) updateBox(startCell, c); }});
+        window.addEventListener('mouseup', (e) => { if(isDragging) { isDragging = false; box.style.display = 'none'; const c = getCoords(e); if(c) checkSum(startCell, c); }});
         function updateBox(start, end) {
-            const r1 = Math.min(start.r, end.r), c1 = Math.min(start.c, end.c);
-            const r2 = Math.max(start.r, end.r), c2 = Math.max(start.c, end.c);
+            const r1 = Math.min(start.r, end.r), c1 = Math.min(start.c, end.c), r2 = Math.max(start.r, end.r), c2 = Math.max(start.c, end.c);
             box.style.top = (r1 * 42) + 'px'; box.style.left = (c1 * 42) + 'px';
-            box.style.width = ((c2 - c1 + 1) * 42 - 2) + 'px'; box.style.height = ((r2 - r1 + 1) * 42 - 2) + 'px';
-            box.style.display = 'block';
+            box.style.width = ((c2 - c1 + 1) * 42 - 2) + 'px'; box.style.height = ((r2 - r1 + 1) * 42 - 2) + 'px'; box.style.display = 'block';
         }
-
         function checkSum(start, end) {
             let sum = 0, cells = [];
-            const r1 = Math.min(start.r, end.r), c1 = Math.min(start.c, end.c);
-            const r2 = Math.max(start.r, end.r), c2 = Math.max(start.c, end.c);
-            for(let r=r1; r<=r2; r++) {
-                for(let c=c1; c<=c2; c++) {
-                    let d = gridData[r][c];
-                    if(d.active) { sum += d.val; cells.push(d); }
-                }
-            }
+            const r1 = Math.min(start.r, end.r), c1 = Math.min(start.c, end.c), r2 = Math.max(start.r, end.r), c2 = Math.max(start.c, end.c);
+            for(let r=r1; r<=r2; r++) { for(let c=c1; c<=c2; c++) { let d = gridData[r][c]; if(d.active) { sum += d.val; cells.push(d); }}}
             if(sum === 10) {
                 cells.forEach(d => { d.active = false; d.el.classList.add('empty'); });
-                myScore += cells.length;
-                document.getElementById('my-score').innerText = myScore;
-                if(isHost) { players[myId].score = myScore; broadcastLeaderboard(); }
-                else myConn.send({ type: 'SCORE_UP', score: myScore });
+                myScore += cells.length; document.getElementById('my-score').innerText = myScore;
+                if(isHost) { players[myId].score = myScore; broadcastLeaderboard(); } else myConn.send({ type: 'SCORE_UP', score: myScore });
             }
         }
-
         class SeededRNG {
-            constructor(s) {
-                let h = 2166136261 >>> 0;
-                for(let i=0; i<s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
-                this.seed = h;
-            }
-            nextInt(min, max) {
-                let t = this.seed += 0x6D2B79F5;
-                t = Math.imul(t ^ (t >>> 15), t | 1);
-                t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-                return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * (max - min + 1)) + min;
-            }
+            constructor(s) { let h = 2166136261 >>> 0; for(let i=0; i<s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); this.seed = h; }
+            nextInt(min, max) { let t = this.seed += 0x6D2B79F5; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * (max - min + 1)) + min; }
         }
-
-        // --- SPONSOR ADS LOGIC ---
-        const adList = [
-            "Ayam Madura Cak Helmy", 
-            "Ayam Ibor", 
-            "Nasi Bu Haji depan apart",
-            "Padang parkiran", 
-            "Padang satu lagi", 
-            "Ayam lengkuas", 
-            "Beli sendiri sendiri"
-        ];
-
-        function startAdRotation() {
-            const container = document.getElementById('ad-container');
-
-            function updateAds() {
-                // 1. Add class to fade out current ads
-                const currentAds = container.querySelectorAll('.ad-item');
-                currentAds.forEach(el => el.classList.add('changing'));
-
-                // 2. Wait 500ms for fade out, then swap text and fade in
-                setTimeout(() => {
-                    // Pick 2 unique random ads
-                    let idx1 = Math.floor(Math.random() * adList.length);
-                    let idx2 = Math.floor(Math.random() * adList.length);
-                    while(idx1 === idx2) idx2 = Math.floor(Math.random() * adList.length);
-
-                    // Update HTML
-                    container.innerHTML = `
-                        <div class="ad-item changing">${adList[idx1]}</div>
-                        <div class="ad-item changing">${adList[idx2]}</div>
-                    `;
-
-                    // Slight delay to trigger the 'fade in' animation
-                    setTimeout(() => {
-                        const newAds = container.querySelectorAll('.ad-item');
-                        newAds.forEach(el => el.classList.remove('changing'));
-                    }, 50);
-
-                }, 500); // Matches CSS transition time
-            }
-
-            // Initial run
-            updateAds();
-
-            // Rotate every 5 seconds
-            setInterval(updateAds, 5000);
-        }
-
-        // Start the ads immediately
-        startAdRotation();
     </script>
 </body>
 </html>
