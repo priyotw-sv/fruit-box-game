@@ -338,7 +338,18 @@
         }
 
         // --- PEERJS CONNECTION FIX ---
-        function initPeer(hostMode, hostId = null) {
+        async function initPeer(hostMode, hostId = null) {
+            // 1. Fetch credentials from our hidden function
+            let peerConfig = { debug: 2 }; // Default fallback
+            
+            try {
+                const response = await fetch('/.netlify/functions/get-turn');
+                const turnConfig = await response.json();
+                peerConfig.config = turnConfig; // Inject the secure config
+                console.log("Secure TURN credentials loaded.");
+            } catch (e) {
+                console.error("Could not load TURN server, falling back to STUN only", e);
+            }
             // Create Peer. We let the server assign the ID to avoid conflicts.
             peer = new Peer(null, { debug: 2 });
 
