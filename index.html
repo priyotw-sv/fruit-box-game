@@ -5,189 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fruit Box - Multiplayer Party</title>
     <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
-    <style>
-        :root {
-            --apple-red: #e74c3c;
-            --apple-shadow: #c0392b;
-            --bg-green: #2ecc71;
-            --ui-bg: #ffffff;
-            --timer-color: #f1c40f;
-            --blue-ui: #3498db;
-        }
-
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            background-color: #27ae60;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            min-height: 100vh;
-            margin: 0;
-            user-select: none;
-            overflow: hidden; /* Prevent scrolling on mobile */
-        }
-
-        /* --- LOBBY UI --- */
-        #lobby-overlay {
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(39, 174, 96, 1); z-index: 100;
-            display: flex; align-items: center; justify-content: center;
-            transition: opacity 0.3s;
-        }
-
-        .lobby-card {
-            background: white; padding: 30px; border-radius: 20px;
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3); width: 350px; text-align: center;
-        }
-
-        .lobby-input {
-            width: 80%; padding: 12px; font-size: 16px; border: 2px solid #ddd;
-            border-radius: 8px; margin-bottom: 15px; text-align: center;
-            outline: none;
-        }
-        .lobby-input:focus { border-color: var(--blue-ui); }
-
-        .btn-large {
-            width: 100%; padding: 12px; font-size: 18px; border: none;
-            border-radius: 8px; cursor: pointer; font-weight: bold;
-            margin-bottom: 10px; color: white; transition: transform 0.1s;
-        }
-        .btn-large:active { transform: translateY(2px); }
-        .btn-host { background-color: var(--apple-red); box-shadow: 0 4px 0 var(--apple-shadow); }
-        .btn-join { background-color: var(--blue-ui); box-shadow: 0 4px 0 #2980b9; }
-
-        .player-list-box {
-            background: #f9f9f9; border: 1px solid #eee; border-radius: 8px;
-            padding: 10px; max-height: 150px; overflow-y: auto;
-            margin-bottom: 15px; text-align: left;
-        }
-        .player-list-box li { list-style: none; padding: 8px; border-bottom: 1px solid #eee; font-weight: 500;}
-
-        /* --- GAME UI --- */
-        .controls {
-            background: rgba(255,255,255,0.95); padding: 10px 25px;
-            border-radius: 12px; margin-bottom: 15px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.2); text-align: center;
-            display: flex; gap: 20px; align-items: center; justify-content: center;
-            width: 90%; max-width: 600px;
-        }
-
-        .info-group label { font-size: 10px; font-weight: bold; color: #888; text-transform: uppercase; }
-        .info-val { font-size: 16px; font-weight: bold; font-family: monospace; color: #333; }
-
-        .game-wrapper {
-            display: flex; gap: 15px; align-items: stretch;
-            background-color: var(--bg-green); padding: 15px;
-            border-radius: 20px; box-shadow: inset 0 0 30px rgba(0,0,0,0.1), 0 10px 25px rgba(0,0,0,0.2);
-        }
-
-        #grid-container {
-            display: grid; grid-template-columns: repeat(17, 40px); grid-template-rows: repeat(10, 40px);
-            gap: 2px; background-color: rgba(255,255,255,0.2);
-            border: 4px solid rgba(255,255,255,0.4); position: relative; cursor: crosshair;
-        }
-
-        /* --- ADVERTISING PANEL STYLES --- */
-        .side-panel {
-            width: 140px; background: rgba(255,255,255,0.9); border-radius: 10px;
-            padding: 10px; display: flex; flex-direction: column; gap: 5px;
-            max-height: 430px; overflow-y: auto;
-        }
-        .panel-header { font-size: 12px; font-weight: bold; text-align: center; margin-bottom: 5px; color: #555; text-transform: uppercase;}
-        .ads-panel-wrapper {
-            margin-right: 15px; /* Spacing between ads and grid */
-        }
-
-        /* .lb-panel {
-            width: 140px; background: rgba(255,255,255,0.9); border-radius: 10px;
-            padding: 10px; display: flex; flex-direction: column; gap: 5px;
-        }
-        .lb-header { font-size: 12px; font-weight: bold; text-align: center; margin-bottom: 5px; color: #555; text-transform: uppercase;}
-        .lb-list { list-style: none; padding: 0; margin: 0; font-size: 14px; }
-        .lb-item { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eee; }
-        .lb-item.me { color: var(--blue-ui); font-weight: bold; } */
-
-        .ad-item {
-            background: #ecf0f1;
-            border: 1px solid #bdc3c7;
-            border-radius: 8px;
-            padding: 15px 10px;
-            text-align: center;
-            font-size: 13px;
-            color: #7f8c8d;
-            font-weight: 700;
-            margin-bottom: 10px;
-            box-shadow: 0 4px 6px rgba(0,0,0,0.05);
-            
-            /* Animation Properties */
-            opacity: 1;
-            transform: scale(1);
-            transition: opacity 0.5s ease, transform 0.5s ease;
-            height: 100%;
-        }
-
-        /* This class triggers the hide animation */
-        .ad-item.changing {
-            opacity: 0;
-            transform: scale(0.9);
-        }
-
-        /* Hide ads on tablets/phones so the game fits */
-        @media (max-width: 1000px) {
-            .ads-panel-wrapper { display: none !important; }
-        }
-
-        .cell { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
-        .apple {
-            width: 32px; height: 32px; background-color: var(--apple-red); border-radius: 50%;
-            color: white; font-weight: bold; font-size: 18px;
-            display: flex; align-items: center; justify-content: center;
-            box-shadow: 2px 2px 0px var(--apple-shadow);
-        }
-        .apple::before {
-            content: ''; position: absolute; margin-top: -26px; width: 4px; height: 6px;
-            background-color: #6d4c41; border-radius: 2px;
-        }
-        .cell.empty .apple { opacity: 0; transform: scale(0); transition: 0.3s; }
-
-        /* Timer */
-        .timer-container {
-            width: 30px; background-color: rgba(0,0,0,0.2); border-radius: 15px;
-            position: relative; overflow: hidden; border: 2px solid rgba(255,255,255,0.3);
-            display: flex; flex-direction: column-reverse;
-        }
-        .timer-fill { width: 100%; height: 100%; background: linear-gradient(to top, #f1c40f, #f39c12); transition: height 0.2s linear; }
-        .timer-label { position: absolute; top: -25px; right: 0; width: 100%; text-align: center; color: white; font-weight: bold; font-size: 14px; }
-
-        /* Leaderboard */
-        .lb-panel {
-            width: 140px; background: rgba(255,255,255,0.9); border-radius: 10px;
-            padding: 10px; display: flex; flex-direction: column; gap: 5px;
-        }
-        .lb-header { font-size: 12px; font-weight: bold; text-align: center; margin-bottom: 5px; color: #555; text-transform: uppercase;}
-        .lb-list { list-style: none; padding: 0; margin: 0; font-size: 14px; }
-        .lb-item { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #eee; }
-        .lb-item.me { color: var(--blue-ui); font-weight: bold; }
-        .lb-item.top { color: #f39c12; }
-
-        #selection-box {
-            position: absolute; border: 3px solid #3498db;
-            background-color: rgba(52, 152, 219, 0.3); pointer-events: none;
-            display: none; z-index: 10; border-radius: 4px;
-        }
-
-        /* Game Over Overlay */
-        #game-over-overlay {
-            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(0,0,0,0.85); color: white;
-            display: flex; flex-direction: column; align-items: center; justify-content: center;
-            font-size: 40px; font-weight: bold; display: none; z-index: 20;
-            backdrop-filter: blur(4px); text-align: center;
-        }
-        .hidden { display: none !important; }
-
-    </style>
+    <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
@@ -238,12 +56,15 @@
         </div>
     </div>
 
+    <div id="top-lb-container" class="top-lb-container">
+    </div>
+
     <div class="game-wrapper">
-        <div class="side-panel ads-panel-wrapper">
-          <div class="panel-header">SPONSORS</div>
-          <div id="ad-container">
-          </div>
+        <div class="side-panel ads-panel-wrapper" id="left-ads-panel">
+            <div class="panel-header">SPONSORS</div>
+            <div id="left-ad-container"></div>
         </div>
+
         <div id="grid-container">
             <div id="selection-box"></div>
             
@@ -260,15 +81,22 @@
             </div>
         </div>
 
-        <div style="position:relative; height: 100%;">
+        <div class="timer-wrapper-div" style="position:relative; height: 100%;">
             <div class="timer-label" id="timer-text">2:00</div>
             <div class="timer-container" style="height: 418px;"> 
                 <div id="timer-fill" class="timer-fill"></div>
             </div>
         </div>
 
+        <div class="side-panel ads-panel-wrapper" id="right-ads-panel">
+            <div class="panel-header">SPONSORS</div>
+            <div id="right-ad-container"></div>
+        </div>
+    </div>
+
+    <div class="bottom-section">
         <div class="lb-panel">
-            <div class="lb-header">Leaderboard</div>
+            <div class="panel-header">FULL LEADERBOARD</div>
             <ul id="lb-list" class="lb-list"></ul>
         </div>
     </div>
@@ -300,46 +128,123 @@
             "Padang parkiran", "Padang satu lagi", "Ayam lengkuas", "Beli sendiri sendiri"
         ];
         function startAdRotation() {
-            const container = document.getElementById('ad-container');
-            if(!container) return; // Safety check
+            // Get both ad containers
+            const leftContainer = document.getElementById('left-ad-container');
+            const rightContainer = document.getElementById('right-ad-container');
+            if(!leftContainer || !rightContainer) return;
+
             function updateAds() {
-                const currentAds = container.querySelectorAll('.ad-item');
-                currentAds.forEach(el => el.classList.add('changing'));
+                // 1. Fade out all current ads
+                const allAds = document.querySelectorAll('.ad-item');
+                allAds.forEach(el => el.classList.add('changing'));
+
                 setTimeout(() => {
-                    let idx1 = Math.floor(Math.random() * adList.length);
-                    let idx2 = Math.floor(Math.random() * adList.length);
-                    while(idx1 === idx2) idx2 = Math.floor(Math.random() * adList.length);
-                    container.innerHTML = `<div class="ad-item changing">${adList[idx1]}</div><div class="ad-item changing">${adList[idx2]}</div>`;
-                    setTimeout(() => { container.querySelectorAll('.ad-item').forEach(el => el.classList.remove('changing')); }, 50);
+                    // Pick 4 unique random ads
+                    let idxs = [];
+                    while(idxs.length < 4) {
+                        let r = Math.floor(Math.random() * adList.length);
+                        if(idxs.indexOf(r) === -1) idxs.push(r);
+                    }
+
+                    // Update HTML for left panel (2 ads)
+                    leftContainer.innerHTML = `
+                        <div class="ad-item changing">${adList[idxs[0]]}</div>
+                        <div class="ad-item changing">${adList[idxs[1]]}</div>
+                    `;
+                    // Update HTML for right panel (2 ads)
+                    rightContainer.innerHTML = `
+                        <div class="ad-item changing">${adList[idxs[2]]}</div>
+                        <div class="ad-item changing">${adList[idxs[3]]}</div>
+                    `;
+
+                    // Fade in new ads
+                    setTimeout(() => {
+                        document.querySelectorAll('.ad-item').forEach(el => el.classList.remove('changing'));
+                    }, 50);
                 }, 500);
             }
             updateAds();
             setInterval(updateAds, 5000);
         }
-        window.addEventListener('load', startAdRotation); // Start ads on load
+        startAdRotation(); // Start ads on load
+
+        function renderLeaderboard(list) {
+            function ordinal(n) {
+                const s = ["th", "st", "nd", "rd"];
+                const v = n % 100;
+                return n + (s[(v - 20) % 10] || s[v] || s[0]);
+            }
+            // 1. Render Full Bottom Leaderboard (Vertical list)
+            document.getElementById('lb-list').innerHTML = list.map((p, i) => `
+                <li class="lb-item ${p.id === myId ? 'me' : ''} ${i===0 ? 'top' : ''}">
+                    <span>${i+1}. ${p.name}</span><span>${p.score}</span>
+                </li>
+            `).join('');
+
+            // 2. Render Top 3 Horizontal Leaderboard
+            const top3 = list.slice(0, 3); // Get only the top 3 players
+            const topContainer = document.getElementById('top-lb-container');
+            
+            topContainer.innerHTML = top3.map((p, i) => `
+                <div class="top-lb-item ${p.id === myId ? 'me' : ''}">
+                    <div class="top-lb-name">
+                        ${p.name}
+                    </div>
+                    <div class="top-lb-score">
+                        ${ordinal(i+1)} | ${p.score} pts
+                    </div>
+                </div>
+            `).join('');
+        }
 
         // --- LOBBY UI ---
         function showHostScreen() { document.getElementById('step-start').classList.add('hidden'); document.getElementById('step-host-setup').classList.remove('hidden'); }
         function showJoinScreen() { document.getElementById('step-start').classList.add('hidden'); document.getElementById('step-join-setup').classList.remove('hidden'); }
 
         function setupHost() {
-            const val = document.getElementById('host-name').value.trim();
-            if(!val) return alert("Please enter a name");
+            let val = document.getElementById('host-name').value.trim();
+            
+            // 1. Enforce Max 20 Characters
+            val = val.substring(0, 20);
+            
+            // 2. Default if empty
+            if(!val) val = "Host";
+            
             myName = val;
             initPeer(true);
         }
 
         function joinGame() {
-            const n = document.getElementById('join-name').value.trim();
-            const c = document.getElementById('join-id').value.trim(); // TRIM removes hidden spaces!
-            if(!n || !c) return alert("Please fill in Name and Room Code");
+            let n = document.getElementById('join-name').value.trim();
+            const c = document.getElementById('join-id').value.trim(); 
+            
+            // Room code is still mandatory
+            if(!c) return alert("Please enter a Room Code"); 
+
+            // 1. Enforce Max 20 Characters
+            n = n.substring(0, 20);
+
+            // 2. Default if empty
+            // We generate a random ID because we don't know our index {i} until we connect
+            if(!n) {
+                const randomId = Math.floor(Math.random() * 1000);
+                n = `Player-${randomId}`;
+            }
+
             myName = n;
             initPeer(false, c);
+        }
+
+        function generateShortId() {
+            // Generate random base-36 string, slice 6 chars, make uppercase
+            return Math.random().toString(36).substring(2, 8).toUpperCase();
         }
 
         // --- PEERJS CONNECTION FIX ---
         async function initPeer(hostMode, hostId = null) {
             // 1. Fetch credentials from our hidden function
+            const customId = hostMode ? generateShortId() : null;
+            
             let peerConfig = { debug: 2 }; // Default fallback
             
             try {
@@ -351,7 +256,7 @@
                 console.error("Could not load TURN server, falling back to STUN only", e);
             }
             // Create Peer. We let the server assign the ID to avoid conflicts.
-            peer = new Peer(null, { debug: 2 });
+            peer = new Peer(customId, { debug: 2 });
 
             // 1. Successful Creation
             peer.on('open', (id) => {
@@ -530,15 +435,44 @@
         }
 
         function startClientTimer() {
-            clearInterval(timerInterval); timeRemaining = GAME_DURATION;
-            const fill = document.getElementById('timer-fill'); const text = document.getElementById('timer-text');
-            fill.style.height = "100%";
+            clearInterval(timerInterval); 
+            timeRemaining = GAME_DURATION;
+            
+            const fill = document.getElementById('timer-fill'); 
+            const text = document.getElementById('timer-text');
+            
+            // We define a helper to set the style based on current screen size
+            const updateTimerVisuals = (percent) => {
+                // Match this 1000 to your CSS media query
+                if (window.innerWidth <= 1000) {
+                    // MOBILE: Fill horizontally (width changes)
+                    fill.style.width = percent + "%";
+                    fill.style.height = "100%"; 
+                } else {
+                    // DESKTOP: Fill vertically (height changes)
+                    fill.style.height = percent + "%";
+                    fill.style.width = "100%"; 
+                }
+            };
+
+            // Set initial state
+            updateTimerVisuals(100);
+
             timerInterval = setInterval(() => {
                 if(!isGameActive) { clearInterval(timerInterval); return; }
+                
                 timeRemaining--;
-                fill.style.height = ((timeRemaining / GAME_DURATION) * 100) + "%";
-                const m = Math.floor(timeRemaining / 60); const s = timeRemaining % 60;
+                
+                // Calculate percentage
+                const percentage = (timeRemaining / GAME_DURATION) * 100;
+                
+                // Call our helper to update styles
+                updateTimerVisuals(percentage);
+
+                const m = Math.floor(timeRemaining / 60); 
+                const s = timeRemaining % 60;
                 text.innerText = `${m}:${s<10?'0'+s:s}`;
+                
                 if(timeRemaining <= 0) clearInterval(timerInterval);
             }, 1000);
         }
@@ -557,7 +491,6 @@
         }
 
         function renderLobbyList(names) { document.getElementById('lobby-list').innerHTML = names.map(n => `<li>👤 ${n}</li>`).join(''); }
-        function renderLeaderboard(list) { document.getElementById('lb-list').innerHTML = list.map((p, i) => `<li class="lb-item ${p.id === myId ? 'me' : ''} ${i===0 ? 'top' : ''}"><span>${i+1}. ${p.name}</span><span>${p.score}</span></li>`).join(''); }
         function copyId() { navigator.clipboard.writeText(document.getElementById('room-code-display').innerText); alert("Room Code Copied!"); }
 
         // --- GRID INPUT ---
@@ -569,9 +502,75 @@
             const c = Math.floor((cx - rect.left) / 42); const r = Math.floor((cy - rect.top) / 42);
             if(c < 0 || c >= COLS || r < 0 || r >= ROWS) return null; return { r, c };
         }
-        gridEl.addEventListener('mousedown', (e) => { if(!isGameActive) return; const c = getCoords(e); if(c && gridData[c.r][c.c].active) { isDragging = true; startCell = c; updateBox(c, c); }});
-        window.addEventListener('mousemove', (e) => { if(isDragging && isGameActive) { const c = getCoords(e); if(c) updateBox(startCell, c); }});
-        window.addEventListener('mouseup', (e) => { if(isDragging) { isDragging = false; box.style.display = 'none'; const c = getCoords(e); if(c) checkSum(startCell, c); }});
+        
+        /* --- HELPER: UNIFY MOUSE & TOUCH --- */
+        // Extracts the correct "pointer" object (which contains clientX/Y)
+        function getPointerInput(e) {
+            // If it's a touch event, take the first finger
+            if (e.touches && e.touches.length > 0) return e.touches[0];
+            // If it's a 'touchend', the finger is gone, so check 'changedTouches'
+            if (e.changedTouches && e.changedTouches.length > 0) return e.changedTouches[0];
+            // Otherwise it's a mouse event
+            return e;
+        }
+
+        /* --- LOGIC HANDLERS --- */
+
+        // 1. START (MouseDown / TouchStart)
+        function handleInputStart(e) {
+            if (!isGameActive) return;
+            
+            // CRITICAL: Prevent browser handling (scrolling/zooming) on touch
+            if(e.type === 'touchstart') e.preventDefault(); 
+
+            const input = getPointerInput(e);
+            // We pass 'input' (which has clientX/Y) to your existing getCoords
+            const c = getCoords(input); 
+
+            if (c && gridData[c.r][c.c].active) {
+                isDragging = true;
+                startCell = c;
+                updateBox(c, c);
+            }
+        }
+
+        // 2. MOVE (MouseMove / TouchMove)
+        function handleInputMove(e) {
+            if (isDragging && isGameActive) {
+                // CRITICAL: Stop the page from scrolling while dragging!
+                if(e.type === 'touchmove') e.preventDefault();
+
+                const input = getPointerInput(e);
+                const c = getCoords(input);
+                if (c) updateBox(startCell, c);
+            }
+        }
+
+        // 3. END (MouseUp / TouchEnd)
+        function handleInputEnd(e) {
+            if (isDragging) {
+                isDragging = false;
+                box.style.display = 'none';
+                
+                const input = getPointerInput(e);
+                const c = getCoords(input);
+                if (c) checkSum(startCell, c);
+            }
+        }
+
+        /* --- ATTACH LISTENERS --- */
+
+        // Mouse Listeners
+        gridEl.addEventListener('mousedown', handleInputStart);
+        window.addEventListener('mousemove', handleInputMove);
+        window.addEventListener('mouseup', handleInputEnd);
+
+        // Touch Listeners (Mobile)
+        // { passive: false } is REQUIRED to allow e.preventDefault() to work
+        gridEl.addEventListener('touchstart', handleInputStart, { passive: false });
+        window.addEventListener('touchmove', handleInputMove, { passive: false });
+        window.addEventListener('touchend', handleInputEnd);
+
         function updateBox(start, end) {
             const r1 = Math.min(start.r, end.r), c1 = Math.min(start.c, end.c), r2 = Math.max(start.r, end.r), c2 = Math.max(start.c, end.c);
             box.style.top = (r1 * 42) + 'px'; box.style.left = (c1 * 42) + 'px';
